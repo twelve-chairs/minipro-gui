@@ -17,13 +17,19 @@ permissions:
 
 jobs:
   Analysis:
-    # GitHub gives no Actions secrets to pull requests from forks or from Dependabot, so
-    # SONAR_TOKEN would be empty there.
+    # Pull requests from forks get no OIDC token (id-token: write), and Dependabot's run with a
+    # read-only one, so the job can't authenticate there.
     if: >-
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: macos-latest
+    # Secretless analysis: the job proves to SonarQube Cloud which repository it runs for with a
+    # GitHub OIDC token, and gets a 30-minute token that can only analyse this project. No
+    # long-lived Sonar token is stored. id-token: write lets the job request that OIDC token.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +40,14 @@ jobs:
         run: |
           brew install ninja cmake qt
           tests/coverage.sh
+      # After the build: the token is requested only once the PR's code has finished running.
+      - name: Get a SonarQube Cloud token
+        id: sonar-auth
+        uses: SonarSource/sonarqube-auth-action@bba0c5629afd26ab56e4e3b84d8c7639d24073e0 # v1.0.1
+        with:
+          project-key: twelve-chairs_minipro-gui
+          export-env: false  # only the scan step below gets the token
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}

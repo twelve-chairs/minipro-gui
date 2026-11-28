@@ -91,8 +91,11 @@ change for the user to decide, not something to slip into a code review:
   both installed by the user. Adding another one needs a reason in the commit
   message.
 - GitHub Actions run with least-privilege `permissions:` (the workflows set
-  `contents: read`). The one exception is `release.yaml`'s Publish job, which
+  `contents: read`). There are two exceptions. `release.yaml`'s Publish job
   runs only for a pushed version tag and may write releases and attestations.
+  `sonar.yaml`'s Analysis job has `id-token: write` and nothing else extra: it
+  trades a GitHub OIDC token for a 30-minute SonarQube Cloud token scoped to
+  this project (secretless analysis), so no Sonar token is stored as a secret.
   Release builds don't use caches, and tools they download are pinned to a
   release and checked against a SHA-256. Workflows never use
   `pull_request_target` to check out PR code, and
