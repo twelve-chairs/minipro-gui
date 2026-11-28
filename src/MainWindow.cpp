@@ -3,6 +3,10 @@
 #include <QScreen>
 #include <QMessageBox>
 #include <QTimer>
+#ifdef Q_OS_WIN
+#define NOMINMAX  // windows.h would otherwise turn std::min and std::max into macros
+#include <windows.h>
+#endif
 
 namespace {
 // minipro's stdin prompts for -F, and the answers for "go ahead" and "cancel".
@@ -122,6 +126,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   build_default_hex_output();
 
   window->setWindowIcon(QIcon(":/res/AppIcon.png"));
+  window->installEventFilter(this);
   window->show();
 }
 
@@ -140,6 +145,13 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::initializer() {
+#ifdef Q_OS_WIN
+  // Report errors such as a minipro.exe that isn't a valid program to the caller, rather than in
+  // a system message box that process start then waits on: depending on the error mode the app
+  // inherited, QProcess::start() could block until someone dismissed it, freezing the UI.
+  // Microsoft recommends this setting for every app; minipro inherits it.
+  SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS);
+#endif
   confirmations.firmware_update = [this](const QString &minipro_output) {
     return QMessageBox::question(window.get(), tr("Update programmer firmware?"),
                                  tr("minipro is ready to update the programmer's firmware:\n\n%1\n\n"
@@ -288,6 +300,24 @@ void MainWindow::end_async_process() {
   async_process->deleteLater();
   async_process = nullptr;
   update_controls();
+  // Queued: this runs inside the process's signal handlers.
+  if (running.close_when_done) QMetaObject::invokeMethod(window.get(), &QWidget::close, Qt::QueuedConnection);
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+  if (watched != window.get() || event->type() != QEvent::Close || async_process == nullptr) {
+    return QMainWindow::eventFilter(watched, event);
+  }
+  // Closing used to hide the window and then wait for minipro with no window left, or forever if
+  // minipro hung. Now the window stays open: a read or check is stopped, a firmware update at its
+  // question is answered "no", and anything that changes the chip asks before it is force-stopped.
+  // Either way the window closes once minipro has ended.
+  event->ignore();
+  running.close_when_done = true;
+  status_view->appendPlainText("[Close]: the window closes when minipro has stopped");
+  status_view->ensureCursorVisible();
+  cancel_operation();
+  return true;
 }
 
 void MainWindow::async_process_err_output() {
@@ -298,25 +328,25 @@ void MainWindow::async_process_err_output() {
 }
 
 // Options modify an operation; they are safe to add to Read, Write and Run Command.
-QStringList MainWindow::parse_option_checkboxes() const {
-  QStringList arguments;
-  if (options.no_id_error->isChecked()) arguments.append("--no_id_error");
-  if (options.skip_id->isChecked()) arguments.append("--skip_id");
-  if (options.no_size_error->isChecked()) arguments.append("--no_size_error");
-  if (options.skip_verify->isChecked()) arguments.append("--skip_verify");
-  if (options.pin_check->isChecked()) arguments.append("--pin_check");
-  return arguments;
+QStringList MainWindow::OptionCheckboxes::arguments() const {
+  QStringList flags;
+  if (no_id_error->isChecked()) flags.append("--no_id_error");
+  if (skip_id->isChecked()) flags.append("--skip_id");
+  if (no_size_error->isChecked()) flags.append("--no_size_error");
+  if (skip_verify->isChecked()) flags.append("--skip_verify");
+  if (pin_check->isChecked()) flags.append("--pin_check");
+  return flags;
 }
 
 // Actions are operations of their own in minipro: --blank_check replaces an earlier -r/-w,
 // and --hardware_check runs as soon as it is parsed. They are only used by Run Command, never
 // added to Read, Write or Update Firmware.
-QStringList MainWindow::parse_action_checkboxes() const {
-  QStringList arguments;
-  if (actions.blank_check->isChecked()) arguments.append("--blank_check");
-  if (actions.erase->isChecked()) arguments.append("--erase");
-  if (actions.hardware_check->isChecked()) arguments.append("--hardware_check");
-  return arguments;
+QStringList MainWindow::ActionCheckboxes::arguments() const {
+  QStringList flags;
+  if (blank_check->isChecked()) flags.append("--blank_check");
+  if (erase->isChecked()) flags.append("--erase");
+  if (hardware_check->isChecked()) flags.append("--hardware_check");
+  return flags;
 }
 
 int MainWindow::sync_timeout_ms = 10000;
@@ -395,8 +425,7 @@ void MainWindow::check_for_minipro() {
     if (match.hasMatch()) {
       window->setWindowTitle(match.captured(0).trimmed());
       minipro_found = true;
-      check_for_programmer();
-      get_devices();
+      check_for_programmer();  // also loads the device list
     }
   }
 }
@@ -420,6 +449,8 @@ void MainWindow::check_for_programmer() {
       programmer = match.captured(1).trimmed();
       programmer_found = true;
       targets.programmer->addItem(programmer);
+      // A programmer found after startup, or a different one, needs its own device list.
+      if (programmer != devices_programmer) get_devices();
       update_controls();
     } else {
       targets.programmer->setPlaceholderText("No programmer found");
@@ -465,6 +496,9 @@ void MainWindow::get_devices() {
     arguments << "-l";
 
     devices_list.clear();
+    devices_programmer = programmer;
+    // Emits currentTextChanged(""), which select_device() ignores.
+    targets.device->clear();
     static const QRegularExpression line_break(R"(\r?\n)");
     for (const QString &line : run_process(*status_view, arguments, "stdout").split(line_break)) {
       // A stray \r or space would become part of the name passed to minipro -p.
@@ -516,7 +550,7 @@ void MainWindow::select_device(const QString &selected_device) {
 
 void MainWindow::run_command() {
   if (minipro_found && !refuse_if_operation_running() && !refuse_if_no_device()) {
-    const QStringList chosen_actions = parse_action_checkboxes();
+    const QStringList chosen_actions = actions.arguments();
     if (chosen_actions.size() != 1) {
       // minipro runs only one action; with several it would silently pick one.
       status_view->appendPlainText(
@@ -532,7 +566,7 @@ void MainWindow::run_command() {
       return;
     }
     QStringList arguments;
-    arguments << "-p" << device << chosen_actions << parse_option_checkboxes();
+    arguments << "-p" << device << chosen_actions << options.arguments();
     // Asynchronous: an erase or blank check can take minutes on a large chip.
     const QString &action = chosen_actions.first();
     AsyncOperation operation = AsyncOperation::Check;  // blank check
@@ -553,7 +587,7 @@ void MainWindow::read_device() {
     status_view->ensureCursorVisible();
     return;
   }
-  arguments << "-p" << device << "-r" << read_file << parse_option_checkboxes();
+  arguments << "-p" << device << "-r" << read_file << options.arguments();
   // Remove the previous read first, so a read that writes nothing can't show old data.
   QFile::remove(read_file);
   build_default_hex_output();
@@ -664,7 +698,7 @@ void MainWindow::write_file_to_device(const QString &file_name) {
     return;
   }
   QStringList arguments;
-  arguments << "-p" << device << "-w" << file_name << parse_option_checkboxes();
+  arguments << "-p" << device << "-w" << file_name << options.arguments();
   run_async_process(arguments, AsyncOperation::Write);
 }
 
