@@ -35,6 +35,10 @@ class MainWindow : public QMainWindow {
 
   void check_for_minipro();
 
+ protected:
+  // Closing the window while minipro runs stops what is safe to stop, and closes once it ends.
+  bool eventFilter(QObject *watched, QEvent *event) override;
+
  private slots:
   void check_for_programmer();
   void get_devices();
@@ -97,6 +101,8 @@ class MainWindow : public QMainWindow {
     QCheckBox *no_size_error = nullptr;
     QCheckBox *skip_verify = nullptr;
     QCheckBox *pin_check = nullptr;
+    // The checked options as minipro flags.
+    [[nodiscard]] QStringList arguments() const;
   };
   OptionCheckboxes options;
   // Separate minipro operations; only Run Command uses them.
@@ -104,6 +110,8 @@ class MainWindow : public QMainWindow {
     QCheckBox *blank_check = nullptr;
     QCheckBox *erase = nullptr;
     QCheckBox *hardware_check = nullptr;
+    // The checked actions as minipro flags.
+    [[nodiscard]] QStringList arguments() const;
   };
   ActionCheckboxes actions;
 
@@ -117,8 +125,6 @@ class MainWindow : public QMainWindow {
   void initializer();
   void format_hex_table_columns() const;
   void update_controls();
-  [[nodiscard]] QStringList parse_option_checkboxes() const;
-  [[nodiscard]] QStringList parse_action_checkboxes() const;
   void write_file_to_device(const QString &);
   void update_firmware_from_file(const QString &);
   // How long a quick synchronous query (--version, --presence_check, -l, -d) may take before
@@ -150,6 +156,8 @@ class MainWindow : public QMainWindow {
     bool prompt_answered = false;
     // Cancel stopped minipro, so its exit is reported as cancelled rather than as an error.
     bool stopped_by_cancel = false;
+    // The user closed the window during the operation: close it once the operation has ended.
+    bool close_when_done = false;
   };
   RunningOperation running;
   void answer_firmware_prompt_if_asked(const QString &new_output);

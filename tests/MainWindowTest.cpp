@@ -153,6 +153,9 @@ class MainWindowTest : public QObject {
   void controlsReenabledAfterFailedStart();
   void finishedProcessesAreDeleted();
   void closingWindowLetsRunningWriteFinish();
+  void closingDuringReadStopsItAndCloses();
+  void closingDuringWriteWaitsUnlessForceStopped_data();
+  void closingDuringWriteWaitsUnlessForceStopped();
   void firmwarePromptDoesNotHang();
   void firmwareUpdateWhenConfirmed();
   void firmwareUpdateWhenDeclined();
@@ -400,8 +403,8 @@ void checkAll(std::initializer_list<QCheckBox *> boxes) {
 
 void MainWindowTest::parseCheckboxesNoneChecked() {
   auto mw = makeWindow();
-  QVERIFY(mw->parse_option_checkboxes().isEmpty());
-  QVERIFY(mw->parse_action_checkboxes().isEmpty());
+  QVERIFY(mw->options.arguments().isEmpty());
+  QVERIFY(mw->actions.arguments().isEmpty());
 }
 
 void MainWindowTest::parseCheckboxesEachFlag_data() {
@@ -431,8 +434,8 @@ void MainWindowTest::parseCheckboxesEachFlag() {
   QVERIFY(boxes.contains(checkbox));
   boxes.value(checkbox)->setChecked(true);
   const QStringList expected{flag};
-  QCOMPARE(mw->parse_action_checkboxes(), isAction ? expected : QStringList{});
-  QCOMPARE(mw->parse_option_checkboxes(), isAction ? QStringList{} : expected);
+  QCOMPARE(mw->actions.arguments(), isAction ? expected : QStringList{});
+  QCOMPARE(mw->options.arguments(), isAction ? QStringList{} : expected);
 }
 
 void MainWindowTest::parseCheckboxesAllChecked() {
@@ -442,8 +445,8 @@ void MainWindowTest::parseCheckboxesAllChecked() {
   const QStringList options{"--no_id_error", "--skip_id", "--no_size_error", "--skip_verify",
                             "--pin_check"};
   const QStringList actions{"--blank_check", "--erase", "--hardware_check"};
-  QCOMPARE(mw->parse_option_checkboxes(), options);
-  QCOMPARE(mw->parse_action_checkboxes(), actions);
+  QCOMPARE(mw->options.arguments(), options);
+  QCOMPARE(mw->actions.arguments(), actions);
 }
 
 void MainWindowTest::runCommandRunsOneActionWithOptions() {
@@ -751,6 +754,49 @@ void MainWindowTest::closingWindowLetsRunningWriteFinish() {
   QFile done(doneLog);
   QVERIFY(done.open(QFile::ReadOnly | QFile::Text));
   QVERIFY(QString::fromLocal8Bit(done.readAll()).contains("-p AT28C256 -w /images/fw.bin"));
+}
+
+void MainWindowTest::closingDuringReadStopsItAndCloses() {
+  // Regression: closing hid the window at once and left minipro running with no window, which
+  // could last forever if minipro hung.
+  qputenv("FAKE_MINIPRO_DELAY", "5");
+  auto mw = makeWindow();
+  mw->read_device();
+  QVERIFY(mw->async_process != nullptr);
+  QVERIFY(!mw->window->close());  // refused for now
+  QVERIFY(mw->window->isVisible());
+  QTRY_VERIFY(mw->async_process == nullptr);
+  QTRY_VERIFY(!mw->window->isVisible());
+  QVERIFY(mw->status_view->toPlainText().contains("[Close]: the window closes when minipro has stopped"));
+  QVERIFY(mw->status_view->toPlainText().contains("[Cancelled]: minipro was stopped"));
+}
+
+void MainWindowTest::closingDuringWriteWaitsUnlessForceStopped_data() {
+  QTest::addColumn<bool>("forceStop");
+  QTest::newRow("declined: the write finishes") << false;
+  QTest::newRow("confirmed: the write is stopped") << true;
+}
+
+void MainWindowTest::closingDuringWriteWaitsUnlessForceStopped() {
+  QFETCH(bool, forceStop);
+  qputenv("FAKE_MINIPRO_DELAY", "2");
+  auto mw = makeWindow();
+  mw->targets.device->setCurrentText("AT28C256");
+  mw->write_file_to_device("/images/fw.bin");
+  QString asked;
+  mw->confirmations.device_change = [&asked, forceStop](const QString &title, const QString &) {
+    asked = title;
+    return forceStop;
+  };
+  QVERIFY(!mw->window->close());
+  QCOMPARE(asked, QString("Force-stop minipro?"));
+  QCOMPARE(mw->async_process != nullptr, true);  // still running, or being stopped
+  QVERIFY(mw->window->isVisible());
+  QTRY_VERIFY(mw->async_process == nullptr);
+  QTRY_VERIFY(!mw->window->isVisible());
+  const QString output = mw->status_view->toPlainText();
+  QCOMPARE(output.contains("[Cancelled]: minipro was stopped"), forceStop);
+  QCOMPARE(output.contains("[Error]"), false);
 }
 
 void MainWindowTest::firmwarePromptDoesNotHang() {
