@@ -11,15 +11,11 @@ on:
       - .github/workflows/macos.yaml
       - minipro-gui.qrc
       - res/**
+  # Every pull request, whatever it changes: the master ruleset requires this workflow's checks,
+  # and a required check that never runs would block the merge.
   pull_request:
     branches:
       - 'master'
-    paths:
-      - src/**
-      - CMakeLists.txt
-      - .github/workflows/macos.yaml
-      - minipro-gui.qrc
-      - res/**
   schedule:
     - cron:  '0 0 1 * *'
 
