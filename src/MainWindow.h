@@ -121,6 +121,8 @@ class MainWindow : public QMainWindow {
   HexView hexViewModel;
 
   QStringList devices_list;
+  // The programmer devices_list was loaded for: -l lists what the connected programmer supports.
+  QString devices_programmer;
 
   void initializer();
   void format_hex_table_columns() const;

@@ -414,8 +414,7 @@ void MainWindow::check_for_minipro() {
     if (match.hasMatch()) {
       window->setWindowTitle(match.captured(0).trimmed());
       minipro_found = true;
-      check_for_programmer();
-      get_devices();
+      check_for_programmer();  // also loads the device list
     }
   }
 }
@@ -439,6 +438,8 @@ void MainWindow::check_for_programmer() {
       programmer = match.captured(1).trimmed();
       programmer_found = true;
       targets.programmer->addItem(programmer);
+      // A programmer found after startup, or a different one, needs its own device list.
+      if (programmer != devices_programmer) get_devices();
       update_controls();
     } else {
       targets.programmer->setPlaceholderText("No programmer found");
@@ -484,6 +485,9 @@ void MainWindow::get_devices() {
     arguments << "-l";
 
     devices_list.clear();
+    devices_programmer = programmer;
+    // Emits currentTextChanged(""), which select_device() ignores.
+    targets.device->clear();
     static const QRegularExpression line_break(R"(\r?\n)");
     for (const QString &line : run_process(*status_view, arguments, "stdout").split(line_break)) {
       // A stray \r or space would become part of the name passed to minipro -p.

@@ -110,6 +110,8 @@ class MainWindowTest : public QObject {
   void startFailureIsReportedNotParsed();
   void queryReportsMiniproThatCannotRun();
   void deviceListSkipsSerialCodeBanner();
+  void deviceListLoadsWhenProgrammerIsFoundLater();
+  void deviceListReloadsOnlyForAnotherProgrammer();
   void runCommandDoesNotBlockAndKeepsOrResetsView();
   void deviceListIsSortedAndDeduplicated();
   void emptyDeviceListDisablesDeviceOperations();
@@ -903,6 +905,35 @@ void MainWindowTest::deviceListSkipsSerialCodeBanner() {
   qputenv("FAKE_MINIPRO_LIST_BANNER", "1");
   auto mw = makeWindow();
   QCOMPARE(mw->devices_list, (QStringList{"27C256", "AT28C256", "W27C512"}));
+}
+
+void MainWindowTest::deviceListLoadsWhenProgrammerIsFoundLater() {
+  // Regression: with no programmer at startup, the device list was never loaded, so Read, Write
+  // and Run Command stayed disabled after the programmer was plugged in and detected.
+  qputenv("FAKE_MINIPRO_NO_PROGRAMMER", "1");
+  auto mw = makeWindow();
+  QVERIFY(mw->devices_list.isEmpty());
+  QVERIFY(!mw->buttons.read->isEnabled());
+
+  qunsetenv("FAKE_MINIPRO_NO_PROGRAMMER");
+  mw->check_for_programmer();  // what highlighting the programmer dropdown does
+  QCOMPARE(mw->devices_list, (QStringList{"27C256", "AT28C256", "W27C512"}));
+  QCOMPARE(mw->targets.device->count(), 3);
+  QVERIFY(mw->buttons.read->isEnabled());
+}
+
+void MainWindowTest::deviceListReloadsOnlyForAnotherProgrammer() {
+  auto mw = makeWindow();
+  QCOMPARE(loggedCalls().filter(QRegularExpression("^-l$")).size(), 1);  // once at startup
+  mw->check_for_programmer();  // the same programmer again
+  QCOMPARE(loggedCalls().filter(QRegularExpression("^-l$")).size(), 1);
+
+  qputenv("FAKE_MINIPRO_PRESENCE", "t48: T48");
+  mw->check_for_programmer();
+  QCOMPARE(mw->programmer, QString("T48"));
+  QCOMPARE(loggedCalls().filter(QRegularExpression("^-l$")).size(), 2);
+  QCOMPARE(mw->targets.device->count(), 3);  // replaced, not appended
+  QVERIFY(mw->device_selected());
 }
 
 void MainWindowTest::runCommandDoesNotBlockAndKeepsOrResetsView() {
