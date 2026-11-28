@@ -3,6 +3,10 @@
 #include <QScreen>
 #include <QMessageBox>
 #include <QTimer>
+#ifdef Q_OS_WIN
+#define NOMINMAX  // windows.h would otherwise turn std::min and std::max into macros
+#include <windows.h>
+#endif
 
 namespace {
 // minipro's stdin prompts for -F, and the answers for "go ahead" and "cancel".
@@ -141,6 +145,13 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::initializer() {
+#ifdef Q_OS_WIN
+  // Report errors such as a minipro.exe that isn't a valid program to the caller, rather than in
+  // a system message box that process start then waits on: depending on the error mode the app
+  // inherited, QProcess::start() could block until someone dismissed it, freezing the UI.
+  // Microsoft recommends this setting for every app; minipro inherits it.
+  SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS);
+#endif
   confirmations.firmware_update = [this](const QString &minipro_output) {
     return QMessageBox::question(window.get(), tr("Update programmer firmware?"),
                                  tr("minipro is ready to update the programmer's firmware:\n\n%1\n\n"
