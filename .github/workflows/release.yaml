@@ -285,7 +285,11 @@ jobs:
           else
             macos='- **macOS** (Apple silicon and Intel): `minipro-gui-…-macos.dmg`. Drag the app to Applications. It isn'"'"'t signed with a Developer ID or notarized, so the first time macOS blocks it: open **System Settings → Privacy & Security** and choose **Open Anyway**.'
           fi
+          # GitHub lists the pull requests merged since the previous release
+          # ("What's Changed") and links the full comparison.
           {
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$VERSION" --jq .body
+          echo
           cat <<'EOF'
           ## Downloads
 
