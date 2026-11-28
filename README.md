@@ -1,6 +1,6 @@
 ![minipro.jpg](res%2FAppIcon.ico)
 # MINIPRO-GUI
-### *GUI wrapper for the [minipro CLI tool](https://gitlab.com/DavidGriffith/minipro) - a free and open TL866 series programmer*
+### *Desktop GUI for the [minipro CLI](https://gitlab.com/DavidGriffith/minipro) and TL866-series chip programmers (TL866II+, T48, T56, T76), for macOS, Windows and Linux*
 
 [![Unit Tests](https://github.com/twelve-chairs/minipro-gui/actions/workflows/tests.yaml/badge.svg)](https://github.com/twelve-chairs/minipro-gui/actions/workflows/tests.yaml)
 [![Build Ubuntu](https://github.com/twelve-chairs/minipro-gui/actions/workflows/ubuntu.yaml/badge.svg)](https://github.com/twelve-chairs/minipro-gui/actions/workflows/ubuntu.yaml)
