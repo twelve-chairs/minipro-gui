@@ -43,11 +43,11 @@ jobs:
       # After the build: the token is requested only once the PR's code has finished running.
       - name: Get a SonarQube Cloud token
         id: sonar-auth
-        uses: SonarSource/sonarqube-auth-action@bba0c5629afd26ab56e4e3b84d8c7639d24073e0 # v1.0.1
+        uses: SonarSource/sonarqube-auth-action@a0aa643acde4162396015b4f12536c1b9c4aab82 # v1.1.0
         with:
           project-key: twelve-chairs_minipro-gui
           export-env: false  # only the scan step below gets the token
       - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
